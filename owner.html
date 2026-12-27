@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Smash Troopers: players</title>
+<style>
+:root{--bg:#12161a;--card:#1b2126;--line:#2b333a;--ink:#edebe0;--dim:#9ea6ab;--amber:#ff9e1a;--red:#ff6a4d;--green:#4bd67a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:24px 16px 60px}h1{font-size:26px;margin:0 0 4px}p{color:var(--dim);margin:0 0 18px}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:12px 18px;background:var(--amber);color:#1f1205;cursor:pointer}button.plain{background:var(--line);color:var(--ink)}button:focus-visible,th button:focus-visible{outline:3px solid #6db3ff}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}.on{background:var(--amber)!important;color:#1f1205!important}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:20px}.sum div{background:var(--card);border-radius:10px;padding:14px}.sum b{display:block;font-size:28px;font-variant-numeric:tabular-nums}.sum span{color:var(--dim);font-size:14px}
+.wide{overflow-x:auto;background:var(--card);border-radius:10px}table{border-collapse:collapse;width:100%;min-width:760px}th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}tr:last-child td{border:0}th{font-size:14px;color:var(--dim)}th button{background:none;color:inherit;padding:0;font-size:14px}
+.away{color:var(--red)}.new{color:var(--green)}.dim{color:var(--dim)}[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<h1>Smash Troopers: players</h1><p id="say">Only the owner can see this page.</p>
+<div id="door"><button id="in">Sign in with Google</button></div>
+<section id="room" hidden>
+<div class="bar"><button class="plain on" id="live">Store game</button><button class="plain" id="test">Test file</button><button class="plain" id="again">Refresh</button><button class="plain" id="out">Sign out</button></div>
+<div class="sum" id="sum"></div>
+<div class="wide"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</main>
+<script type="module">
+// The lock is in the database rules (online/firestore.rules), not here: who is not the owner gets no data at all.
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
+import { getFirestore, collection, getDocs, query, orderBy, limit } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js';
+const app = initializeApp({ apiKey: 'AIzaSyDnsWc5kyWCbIF7Y0zTd0_g5VhfLzmaTvg', authDomain: 'smash-troopers.firebaseapp.com', projectId: 'smash-troopers', appId: '1:508127424022:web:26fdf81f0ac9b4237b8f37' }), auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id); let env = 'live', list = [], by = 'at', down = true;
+const day = d => { if (!d) return ''; const a = new Date(d), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); return Math.round((b - a) / 864e5); };
+const ago = d => { const n = day(d); return n === '' ? '' : n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
+const cols = [['name', 'Player'], ['level', 'Level'], ['at', 'Last played'], ['wins', 'Wins'], ['losses', 'Losses'], ['lost', 'Stuck at'], ['points', 'Points this week'], ['since', 'First seen'], ['login', 'Logged in'], ['version', 'Version']];
+const text = (r, k) => k === 'at' || k === 'since' ? ago(r[k]) : k === 'lost' ? r.lost >= 2 ? `level ${r.level} (lost ${r.lost} times)` : '' : k === 'login' ? r.login ? 'yes' : 'no' : k === 'points' ? monday(r.at) ? r.points : 0 : r[k];
+const monday = d => { const w = t => Math.floor((t + 2592e5) / 6048e5); return d && w(+d) === w(Date.now()); };
+function draw() {
+  list.sort((a, b) => { const x = a[by] ?? 0, y = b[by] ?? 0, c = x > y ? 1 : x < y ? -1 : 0; return down ? -c : c; });
+  $('head').replaceChildren(...cols.map(([k, s]) => { const th = document.createElement('th'), b = document.createElement('button'); b.textContent = s + (k === by ? down ? ' ↓' : ' ↑' : ''); b.onclick = () => { down = k === by ? !down : k !== 'name'; by = k; draw(); }; th.append(b); return th; }));
+  $('rows').replaceChildren(...list.map(r => { const tr = document.createElement('tr'); for (const [k] of cols) { const td = document.createElement('td'); td.textContent = text(r, k) ?? ''; if (k === 'at' && day(r.at) >= 3 || k === 'lost') td.className = 'away'; if (k === 'since' && day(r.since) === 0) td.className = 'new'; tr.append(td); } return tr; }));
+  const today = list.filter(r => day(r.at) === 0).length, gone = list.filter(r => day(r.at) >= 3).length, sum = [[list.length, 'players'], [today, 'played today'], [gone, 'away 3 days or more'], [list.reduce((m, r) => Math.max(m, r.level), 0), 'highest level']];
+  $('sum').replaceChildren(...sum.map(([n, s]) => { const d = document.createElement('div'), b = document.createElement('b'), t = document.createElement('span'); b.textContent = n; t.textContent = s; d.append(b, t); return d; }));
+}
+async function load() {
+  $('say').textContent = 'Loading';
+  try { const q = await getDocs(query(collection(db, 'env', env, 'stats'), orderBy('at', 'desc'), limit(1000))); list = q.docs.map(d => { const v = d.data(); return { ...v, at: v.at?.toDate(), since: v.since?.toDate() }; }); $('room').hidden = false; $('door').hidden = true; $('say').textContent = list.length ? 'Red: not played for 3 days or more, or lost the same level again and again.' : 'Nobody yet. Players appear here after they open the new version with internet.'; draw(); }
+  catch (e) { $('room').hidden = true; $('door').hidden = false; $('say').textContent = e.code === 'permission-denied' ? 'This Google account is not allowed to see this page.' : 'No connection. Please try again.'; }
+}
+$('in').onclick = async () => { try { const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); await signInWithPopup(auth, p); load(); } catch (e) { $('say').textContent = 'Sign-in was not finished.'; } };
+$('out').onclick = async () => { await signOut(auth); list = []; $('rows').replaceChildren(); $('sum').replaceChildren(); $('room').hidden = true; $('door').hidden = false; $('say').textContent = 'Signed out.'; }; $('again').onclick = load;
+for (const e of ['live', 'test']) $(e).onclick = () => { env = e; $('live').classList.toggle('on', e === 'live'); $('test').classList.toggle('on', e === 'test'); load(); };
+onAuthStateChanged(auth, u => { if (u && $('room').hidden) load(); });
+</script></body></html>
